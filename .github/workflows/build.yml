@@ -46,14 +46,15 @@ jobs:
           Expand-IfNeeded 'BGAP-POS-source.zip'
           Get-ChildItem -File -Filter 'BGAP-POS-v6*.zip' -ErrorAction SilentlyContinue | ForEach-Object { Expand-IfNeeded $_.Name }
           Expand-IfNeeded 'source.zip'
-          if ((Test-Path 'BGAP-POS-v6') -and -not (Test-Path 'src/main.py')) {
-            Write-Host "Meratakan folder BGAP-POS-v6/ ke root..."
-            Get-ChildItem -Force 'BGAP-POS-v6' | ForEach-Object {
+          $nested = Get-ChildItem -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'src/main.py') } | Select-Object -First 1
+          if ($nested -and -not (Test-Path 'src/main.py')) {
+            Write-Host "Meratakan folder $($nested.Name) ke root..."
+            Get-ChildItem -Force $nested.FullName | ForEach-Object {
               $dest = Join-Path (Get-Location) $_.Name
               if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
               Move-Item -Force $_.FullName $dest
             }
-            Remove-Item -Recurse -Force 'BGAP-POS-v6' -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force $nested.FullName
           }
           if (-not (Test-Path 'src/main.py') -and -not (Test-Path 'requirements.txt')) {
             Write-Host "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
@@ -154,11 +155,14 @@ jobs:
           for z in BGAP-POS-v6*.zip source.zip; do
             extract_zip "$z"
           done
-          if [ -d BGAP-POS-v6 ] && [ ! -f src/main.py ]; then
-            echo "Meratakan folder BGAP-POS-v6/ ke root..."
-            shopt -s dotglob
-            mv BGAP-POS-v6/* .
-            rmdir BGAP-POS-v6 2>/dev/null || rm -rf BGAP-POS-v6
+          if [ ! -f src/main.py ]; then
+            for d in */; do
+              [ -f "${d}src/main.py" ] || continue
+              echo "Meratakan folder $d ke root..."
+              cp -a "${d}." .
+              rm -rf "$d"
+              break
+            done
           fi
           if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
             echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
@@ -261,11 +265,14 @@ jobs:
           for z in BGAP-POS-v6*.zip source.zip; do
             extract_zip "$z"
           done
-          if [ -d BGAP-POS-v6 ] && [ ! -f src/main.py ]; then
-            echo "Meratakan folder BGAP-POS-v6/ ke root..."
-            shopt -s dotglob
-            mv BGAP-POS-v6/* .
-            rmdir BGAP-POS-v6 2>/dev/null || rm -rf BGAP-POS-v6
+          if [ ! -f src/main.py ]; then
+            for d in */; do
+              [ -f "${d}src/main.py" ] || continue
+              echo "Meratakan folder $d ke root..."
+              cp -a "${d}." .
+              rm -rf "$d"
+              break
+            done
           fi
           if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
             echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
@@ -328,11 +335,14 @@ jobs:
           for z in BGAP-POS-v6*.zip source.zip; do
             extract_zip "$z"
           done
-          if [ -d BGAP-POS-v6 ] && [ ! -f src/main.py ]; then
-            echo "Meratakan folder BGAP-POS-v6/ ke root..."
-            shopt -s dotglob
-            mv BGAP-POS-v6/* .
-            rmdir BGAP-POS-v6 2>/dev/null || rm -rf BGAP-POS-v6
+          if [ ! -f src/main.py ]; then
+            for d in */; do
+              [ -f "${d}src/main.py" ] || continue
+              echo "Meratakan folder $d ke root..."
+              cp -a "${d}." .
+              rm -rf "$d"
+              break
+            done
           fi
           if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
             echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
