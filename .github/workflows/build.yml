@@ -37,23 +37,29 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          function Expand-IfNeeded([string]$zip) {
-            if (-not (Test-Path $zip)) { return }
-            if (Test-Path 'src/main.py') { return }
-            Write-Host "Mengekstrak $zip ..."
-            Expand-Archive -Path $zip -DestinationPath . -Force
-          }
-          Expand-IfNeeded 'BGAP-POS-source.zip'
-          Get-ChildItem -File -Filter 'BGAP-POS-v6*.zip' -ErrorAction SilentlyContinue | ForEach-Object { Expand-IfNeeded $_.Name }
-          Expand-IfNeeded 'source.zip'
-          if ((Test-Path 'BGAP-POS-v6') -and -not (Test-Path 'src/main.py')) {
-            Write-Host "Meratakan folder BGAP-POS-v6/ ke root..."
-            Get-ChildItem -Force 'BGAP-POS-v6' | ForEach-Object {
-              $dest = Join-Path (Get-Location) $_.Name
-              if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-              Move-Item -Force $_.FullName $dest
+          function Flatten-SingleFolder {
+            $dirs = @(Get-ChildItem -Force -Directory | Where-Object { $_.Name -notin '.git', '.github' })
+            if ($dirs.Count -eq 1) {
+              $d = $dirs[0]
+              Write-Host "Meratakan folder $($d.Name) ke root..."
+              Get-ChildItem -Force $d.FullName | ForEach-Object {
+                $dest = Join-Path (Get-Location) $_.Name
+                if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+                Move-Item -Force $_.FullName $dest
+              }
+              Remove-Item -Recurse -Force $d.FullName -ErrorAction SilentlyContinue
             }
-            Remove-Item -Recurse -Force 'BGAP-POS-v6' -ErrorAction SilentlyContinue
+          }
+          for ($i = 0; $i -lt 3; $i++) {
+            if (Test-Path 'src/main.py') { break }
+            $zip = Get-ChildItem -Recurse -File -Filter '*.zip' -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -notmatch '\\.git\\' } |
+                   Select-Object -First 1
+            if (-not $zip) { break }
+            Write-Host "Mengekstrak $($zip.Name) ..."
+            Expand-Archive -Path $zip.FullName -DestinationPath . -Force
+            Remove-Item -Force $zip.FullName
+            Flatten-SingleFolder
           }
           if (-not (Test-Path 'src/main.py') -and -not (Test-Path 'requirements.txt')) {
             Write-Host "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
@@ -146,23 +152,25 @@ jobs:
         shell: bash
         run: |
           set -e
-          extract_zip() {
-            local z="$1"
-            [ -f "$z" ] || return 0
-            [ -f src/main.py ] && return 0
+          flatten_single_folder() {
+            local dirs
+            dirs=$(find . -maxdepth 1 -mindepth 1 -type d ! -name '.git' ! -name '.github')
+            if [ "$(echo "$dirs" | grep -c .)" = "1" ]; then
+              echo "Meratakan folder $dirs ke root..."
+              shopt -s dotglob
+              mv "$dirs"/* .
+              rmdir "$dirs" 2>/dev/null || rm -rf "$dirs"
+            fi
+          }
+          for i in 1 2 3; do
+            [ -f src/main.py ] && break
+            z=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1 || true)
+            [ -z "$z" ] && break
             echo "Mengekstrak $z ..."
             unzip -o "$z" -d .
-          }
-          extract_zip BGAP-POS-source.zip
-          for z in BGAP-POS-v6*.zip source.zip; do
-            extract_zip "$z"
+            rm -f "$z"
+            flatten_single_folder
           done
-          if [ -d BGAP-POS-v6 ] && [ ! -f src/main.py ]; then
-            echo "Meratakan folder BGAP-POS-v6/ ke root..."
-            shopt -s dotglob
-            mv BGAP-POS-v6/* .
-            rmdir BGAP-POS-v6 2>/dev/null || rm -rf BGAP-POS-v6
-          fi
           if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
             echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
             ls -la
@@ -253,23 +261,25 @@ jobs:
         shell: bash
         run: |
           set -e
-          extract_zip() {
-            local z="$1"
-            [ -f "$z" ] || return 0
-            [ -f src/main.py ] && return 0
+          flatten_single_folder() {
+            local dirs
+            dirs=$(find . -maxdepth 1 -mindepth 1 -type d ! -name '.git' ! -name '.github')
+            if [ "$(echo "$dirs" | grep -c .)" = "1" ]; then
+              echo "Meratakan folder $dirs ke root..."
+              shopt -s dotglob
+              mv "$dirs"/* .
+              rmdir "$dirs" 2>/dev/null || rm -rf "$dirs"
+            fi
+          }
+          for i in 1 2 3; do
+            [ -f src/main.py ] && break
+            z=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1 || true)
+            [ -z "$z" ] && break
             echo "Mengekstrak $z ..."
             unzip -o "$z" -d .
-          }
-          extract_zip BGAP-POS-source.zip
-          for z in BGAP-POS-v6*.zip source.zip; do
-            extract_zip "$z"
+            rm -f "$z"
+            flatten_single_folder
           done
-          if [ -d BGAP-POS-v6 ] && [ ! -f src/main.py ]; then
-            echo "Meratakan folder BGAP-POS-v6/ ke root..."
-            shopt -s dotglob
-            mv BGAP-POS-v6/* .
-            rmdir BGAP-POS-v6 2>/dev/null || rm -rf BGAP-POS-v6
-          fi
           if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
             echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
             ls -la
@@ -320,23 +330,25 @@ jobs:
         shell: bash
         run: |
           set -e
-          extract_zip() {
-            local z="$1"
-            [ -f "$z" ] || return 0
-            [ -f src/main.py ] && return 0
+          flatten_single_folder() {
+            local dirs
+            dirs=$(find . -maxdepth 1 -mindepth 1 -type d ! -name '.git' ! -name '.github')
+            if [ "$(echo "$dirs" | grep -c .)" = "1" ]; then
+              echo "Meratakan folder $dirs ke root..."
+              shopt -s dotglob
+              mv "$dirs"/* .
+              rmdir "$dirs" 2>/dev/null || rm -rf "$dirs"
+            fi
+          }
+          for i in 1 2 3; do
+            [ -f src/main.py ] && break
+            z=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1 || true)
+            [ -z "$z" ] && break
             echo "Mengekstrak $z ..."
             unzip -o "$z" -d .
-          }
-          extract_zip BGAP-POS-source.zip
-          for z in BGAP-POS-v6*.zip source.zip; do
-            extract_zip "$z"
+            rm -f "$z"
+            flatten_single_folder
           done
-          if [ -d BGAP-POS-v6 ] && [ ! -f src/main.py ]; then
-            echo "Meratakan folder BGAP-POS-v6/ ke root..."
-            shopt -s dotglob
-            mv BGAP-POS-v6/* .
-            rmdir BGAP-POS-v6 2>/dev/null || rm -rf BGAP-POS-v6
-          fi
           if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
             echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
             ls -la
