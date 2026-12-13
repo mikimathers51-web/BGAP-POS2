@@ -1,4 +1,4 @@
-name: BGAP POS v6.9.6 - Windows + Android Build
+name: BGAP POS v6.9.1 - Windows + Android Build
 
 on:
   push:
@@ -32,64 +32,22 @@ jobs:
             python_arch: x86
     steps:
       - uses: actions/checkout@v4
-
-      - name: Auto-extract source (ZIP or nested folder)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Flatten-SingleFolder {
-            $dirs = @(Get-ChildItem -Force -Directory | Where-Object { $_.Name -notin '.git', '.github' })
-            if ($dirs.Count -eq 1) {
-              $d = $dirs[0]
-              Write-Host "Meratakan folder $($d.Name) ke root..."
-              Get-ChildItem -Force $d.FullName | ForEach-Object {
-                $dest = Join-Path (Get-Location) $_.Name
-                if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-                Move-Item -Force $_.FullName $dest
-              }
-              Remove-Item -Recurse -Force $d.FullName -ErrorAction SilentlyContinue
-            }
-          }
-          for ($i = 0; $i -lt 3; $i++) {
-            if (Test-Path 'src/main.py') { break }
-            $zip = Get-ChildItem -Recurse -File -Filter '*.zip' -ErrorAction SilentlyContinue |
-                   Where-Object { $_.FullName -notmatch '\\.git\\' } |
-                   Select-Object -First 1
-            if (-not $zip) { break }
-            Write-Host "Mengekstrak $($zip.Name) ..."
-            Expand-Archive -Path $zip.FullName -DestinationPath . -Force
-            Remove-Item -Force $zip.FullName
-            Flatten-SingleFolder
-          }
-          if (-not (Test-Path 'src/main.py') -and -not (Test-Path 'requirements.txt')) {
-            Write-Host "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
-            Get-ChildItem | Format-Table Name, Length
-            exit 1
-          }
-          Write-Host "Sumber siap:"
-          Get-ChildItem | Select-Object -First 30 | Format-Table Name, Length
-
       - name: Set up Python 3.8.10
         uses: actions/setup-python@v5
         with:
           python-version: '3.8.10'
           architecture: ${{ matrix.python_arch }}
-
       - name: Install dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install pyinstaller==5.13.2
-          python -m pip install "qrcode[pil]"
-          if ($LASTEXITCODE -ne 0) { Write-Host "qrcode optional install failed (ignored)" }
-
       - name: Test and compile
         shell: pwsh
         run: |
           python -m compileall -q src run_sync_server.py
           python -m unittest discover -s tests -v
-
       - name: Build desktop application
         shell: pwsh
         run: |
@@ -99,42 +57,35 @@ jobs:
             --hidden-import=mysql.connector `
             --hidden-import=mysql.connector.plugins.mysql_native_password `
             src/main.py
-
-      - name: Build Sync API executable
+      - name: Build Sync API executable (prototype)
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onedir --console --name "BGAP-Sync-API" `
             --hidden-import=flask --hidden-import=werkzeug `
             --add-data "config.ini;." `
             run_sync_server.py
-
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
-
       - name: Build installer
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          $candidates = @(
+          $candidates = @(@(
             (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
             (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')
-          ) | Where-Object { Test-Path $_ }
+          ) | Where-Object { Test-Path $_ })
           if (-not $candidates) { throw 'ISCC.exe tidak ditemukan' }
-          # Paksa jadi array: bila hanya 1 kandidat, pipeline Where-Object
-          # mengembalikan string biasa dan $candidates[0] hanya mengambil
-          # karakter pertama ("C") -> error "The term 'C' is not recognized"
-          $iscc = @($candidates)[0]
+          $iscc = $candidates[0]
           Write-Host "Memakai $iscc"
           $script = (Resolve-Path 'installer\BGAP-POS.iss').Path
           Get-ChildItem dist | Out-String | Write-Host
           & $iscc "/DMyArch=${{ matrix.arch }}" $script
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BGAP-POS-v6.9.6-Windows-${{ matrix.arch }}
+          name: BGAP-POS-v6.9.1-Windows-${{ matrix.arch }}
           path: |
             dist/BGAP-POS/**
             dist/BGAP-Sync-API/**
@@ -147,61 +98,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Auto-extract source (ZIP or nested folder)
-        shell: bash
-        run: |
-          set -e
-          flatten_single_folder() {
-            local dirs
-            dirs=$(find . -maxdepth 1 -mindepth 1 -type d ! -name '.git' ! -name '.github')
-            if [ "$(echo "$dirs" | grep -c .)" = "1" ]; then
-              echo "Meratakan folder $dirs ke root..."
-              shopt -s dotglob
-              mv "$dirs"/* .
-              rmdir "$dirs" 2>/dev/null || rm -rf "$dirs"
-            fi
-          }
-          for i in 1 2 3; do
-            [ -f src/main.py ] && break
-            z=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1 || true)
-            [ -z "$z" ] && break
-            echo "Mengekstrak $z ..."
-            unzip -o "$z" -d .
-            rm -f "$z"
-            flatten_single_folder
-          done
-          if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
-            echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
-            ls -la
-            exit 1
-          fi
-          echo "Sumber siap:"
-          ls -la | head -30
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: 12266719
           packages: platform-tools
-
       - name: Accept licenses and install SDK 35
         shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
       - name: Restore Android release keystore (when configured)
         shell: bash
         env:
@@ -220,11 +135,9 @@ jobs:
           else
             echo "Keystore secrets not configured; release APK will be unsigned."
           fi
-
       - name: Compile Android debug and release APKs
         working-directory: android
         run: gradle --no-daemon clean :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
-
       - name: Rename Android APK artifacts
         shell: bash
         run: |
@@ -236,11 +149,10 @@ jobs:
           else
             cp "$REL_DIR/app-release-unsigned.apk" release-android/BGAP-POS-Android-release-unsigned.apk
           fi
-
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: BGAP-POS-v6.9.6-Android-APKs
+          name: BGAP-POS-v6.9.1-Android-APKs
           path: release-android/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -248,69 +160,32 @@ jobs:
   android-device-tests:
     name: Android UI test API ${{ matrix.api-level }}
     runs-on: ubuntu-latest
-    # Jangan gagalkan seluruh workflow jika UI test flaky di emulator CI
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         api-level: [23, 29, 35]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Auto-extract source (ZIP or nested folder)
-        shell: bash
-        run: |
-          set -e
-          flatten_single_folder() {
-            local dirs
-            dirs=$(find . -maxdepth 1 -mindepth 1 -type d ! -name '.git' ! -name '.github')
-            if [ "$(echo "$dirs" | grep -c .)" = "1" ]; then
-              echo "Meratakan folder $dirs ke root..."
-              shopt -s dotglob
-              mv "$dirs"/* .
-              rmdir "$dirs" 2>/dev/null || rm -rf "$dirs"
-            fi
-          }
-          for i in 1 2 3; do
-            [ -f src/main.py ] && break
-            z=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1 || true)
-            [ -z "$z" ] && break
-            echo "Mengekstrak $z ..."
-            unzip -o "$z" -d .
-            rm -f "$z"
-            flatten_single_folder
-          done
-          if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
-            echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
-            ls -la
-            exit 1
-          fi
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: 12266719
           packages: platform-tools
-
       - name: Install SDK 35 platform and build-tools
         shell: bash
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
       - name: Enable KVM for the emulator
         shell: bash
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-
       - name: Android instrumented test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -325,47 +200,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Auto-extract source (ZIP or nested folder)
-        shell: bash
-        run: |
-          set -e
-          flatten_single_folder() {
-            local dirs
-            dirs=$(find . -maxdepth 1 -mindepth 1 -type d ! -name '.git' ! -name '.github')
-            if [ "$(echo "$dirs" | grep -c .)" = "1" ]; then
-              echo "Meratakan folder $dirs ke root..."
-              shopt -s dotglob
-              mv "$dirs"/* .
-              rmdir "$dirs" 2>/dev/null || rm -rf "$dirs"
-            fi
-          }
-          for i in 1 2 3; do
-            [ -f src/main.py ] && break
-            z=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1 || true)
-            [ -z "$z" ] && break
-            echo "Mengekstrak $z ..."
-            unzip -o "$z" -d .
-            rm -f "$z"
-            flatten_single_folder
-          done
-          if [ ! -f src/main.py ] && [ ! -f requirements.txt ]; then
-            echo "ERROR: sumber proyek tidak ditemukan setelah ekstraksi."
-            ls -la
-            exit 1
-          fi
-
       - name: Create source archive
         run: |
-          zip -r BGAP-POS-v6.9.6-Full-Source.zip . \
-            -x '.git/*' '*/.gradle/*' '*/build/*' '*/__pycache__/*' '*.pyc' \
-               'BGAP-POS-source.zip' 'BGAP-POS-v6*.zip' 'source.zip'
-
+          zip -r BGAP-POS-v6.9.1-Full-Source.zip . \
+            -x '.git/*' '*/.gradle/*' '*/build/*' '*/__pycache__/*' '*.pyc'
       - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: BGAP-POS-v6.9.6-Full-Source
-          path: BGAP-POS-v6.9.6-Full-Source.zip
+          name: BGAP-POS-v6.9.1-Full-Source
+          path: BGAP-POS-v6.9.1-Full-Source.zip
           if-no-files-found: error
           retention-days: 30
-          
